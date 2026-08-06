@@ -1,0 +1,31 @@
+# MRI Course - Final Project (361.2.6501), Brain Tumor Segmentation
+# Or Berebi - 204327886, Yhonatan Gayer - 316389592
+#
+#   conda env create -f environment.yml
+#   conda activate mri_project
+#   python main.py
+#
+# numpy is pinned below 2: the results in results/ were produced under numpy 1 and
+# the pin is what keeps a fresh environment reproducing them.
+name: mri_project
+channels:
+  - conda-forge
+dependencies:
+  - python=3.10
+  - numpy<2
+  - scipy
+  - scikit-learn        # GaussianMixture, the baseline
+  - scikit-image        # the morphological clean-up
+  - h5py                # the BraTS slices are one .h5 per slice
+  - pandas
+  - matplotlib
+  - tabulate            # pandas .to_markdown() for the result tables
+  - tqdm
+  - pip
+  - pip:
+      # installed with pip so Apple silicon gets the wheel with MPS support
+      - torch
+      # only src/train.py needs these two; they are here so every module in src/
+      # imports cleanly, not because running main.py requires training anything
+      - hydra-core
+      - python-dotenv

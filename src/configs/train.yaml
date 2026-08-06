@@ -1,0 +1,79 @@
+# MRI Course - Final Project (361.2.6501), Brain Tumor Segmentation
+# Or Berebi - 204327886, Yhonatan Gayer - 316389592
+#
+# The single configuration file for train.py. Every field below is read by
+# the training script; nothing is hidden in the code. Override anything from the
+# command line, e.g.
+#
+#   python train.py --config-path configs/train.yaml --epochs 60
+#   python train.py --config-path configs/train.yaml --override train.lr=3e-4
+
+seed: 0
+device: auto                # auto -> mps, else cuda, else cpu
+run_name: unet_zscore_lr3e-4_wd1e-5    # unet_<norm>_lr<lr>_wd<wd> - norm first, it is the comparison the report turns on
+out_dir: runs
+
+data:
+  # BRATS_ROOT from .env if it is set, otherwise the in-repo relative path. This
+  # is the one field that legitimately differs from machine to machine (on the
+  # cluster the data sits outside the repo), so it is the one field that is not
+  # hard-coded here. --override data.root=... still wins.
+  root: ${oc.env:BRATS_ROOT,MRI_2026_datasets/Brats}
+  slice_range: [60, 100]      # the central-slice rule, the same for every volume
+  n_volumes: null             # null = all 369 volumes; a number = quick run
+  fractions: [0.6, 0.15, 0.25]
+
+  # The U-Net pipeline. Note what is NOT here: no candidate_mask (the network has
+  # to see the whole brain, the mask is a crutch the GMM needs) and no
+  # add_contrast_channels (a convolution learns FLAIR - T1 by itself).
+  steps: [brain_mask, clip_percentile, zscore_per_modality]
+
+  batch_size: 16
+  num_workers: 4
+  augment:
+    flip: true                # random horizontal / vertical flip
+    rot90: true               # random multiple of 90 degrees
+
+model:
+  name: unet
+  in_channels: 4              # FLAIR, T1, T1ce, T2 - checked against a real slice at startup
+  out_channels: 1             # one logit per pixel: whole tumor vs background
+  base_channels: 32
+  depth: 4
+  dropout: 0.0
+
+train:
+  epochs: 40
+  optimizer: adamw
+  # These are the settings of the run we report (validation Dice 0.8159, test Dice
+  # 0.806), so `python train.py` with no overrides reproduces the reported model.
+  # The lr 1e-3 / wd 1e-4 alternative is in results_unet_lr1e-3/ and scores lower
+  # on validation, which is how this pair was chosen - on val, never on test.
+  lr: 3.0e-4
+  weight_decay: 1.0e-5
+  scheduler: cosine           # cosine | none
+  loss:
+    # The tumor is ~2.6% of a slice, so plain BCE converges happily to
+    # "everything is background". The Dice term is what stops that.
+    bce_weight: 0.5
+    dice_weight: 0.5
+    smooth: 1.0
+  early_stop_patience: 10
+  max_val_slices: 400         # cap the per-epoch validation pass (null = all)
+
+wandb:
+  # On by default. The credentials come from .env (see .env.example):
+  # WANDB_API_KEY, WANDB_ENTITY, WANDB_PROJECT_NAME. Turn it off for a single
+  # run with --no-wandb; if the key is missing or W&B is unreachable, training
+  # carries on and only warns.
+  enabled: true
+  project: null      # null -> WANDB_PROJECT_NAME from .env
+  entity: null       # null -> WANDB_ENTITY from .env
+  mode: online       # online | offline | disabled
+  tags: []
+
+eval:
+  threshold: 0.5
+  # Swept once on the validation split after training, with the best weights.
+  # The test split is never touched by train.py.
+  threshold_sweep: [0.3, 0.9, 0.05]
